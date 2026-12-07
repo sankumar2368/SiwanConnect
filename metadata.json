@@ -1,0 +1,6 @@
+{
+  "name": "Siwan Connect",
+  "description": "Integrated village and district digital ecosystem for Dhobwaliya and Siwan, Bihar featuring local marketplace, UPI/COD checkout, community feed, text chat, Open-Meteo weather, agriculture mandi board, notices, services directory, and admin moderation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

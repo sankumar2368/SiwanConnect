@@ -1,0 +1,303 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile with role, village, and delivery addresses.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Auth UID" },
+        "fullName": { "type": "string", "description": "User full name" },
+        "email": { "type": "string", "description": "User email" },
+        "phone": { "type": "string", "description": "Indian phone number" },
+        "village": { "type": "string", "description": "Selected village in Siwan" },
+        "about": { "type": "string", "description": "Bio / about" },
+        "role": { "type": "string", "enum": ["customer", "shopkeeper", "moderator", "super_admin"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "deletion_requested"] },
+        "publicProfile": { "type": "boolean", "description": "Whether name and about are publicly visible" },
+        "defaultAddressText": { "type": "string", "description": "Default delivery address text" },
+        "defaultAddressLat": { "type": "number", "description": "Default address latitude" },
+        "defaultAddressLng": { "type": "number", "description": "Default address longitude" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "email", "village", "role", "accountStatus", "publicProfile", "createdAt", "updatedAt"]
+    },
+    "Shop": {
+      "title": "Shop",
+      "description": "Local marketplace shop in Dhobwaliya or Siwan.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "address": { "type": "string" },
+        "village": { "type": "string" },
+        "phone": { "type": "string" },
+        "openingHours": { "type": "string" },
+        "deliveryAvailable": { "type": "boolean" },
+        "pickupAvailable": { "type": "boolean" },
+        "deliveryRadiusKm": { "type": "number" },
+        "deliveryCharge": { "type": "number" },
+        "minOrderAmount": { "type": "number" },
+        "upiId": { "type": "string" },
+        "upiPayeeName": { "type": "string" },
+        "operatingStatus": { "type": "string", "enum": ["open", "closed"] },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rating": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "name", "category", "description", "address", "village", "phone", "openingHours", "deliveryAvailable", "pickupAvailable", "deliveryRadiusKm", "deliveryCharge", "minOrderAmount", "upiId", "upiPayeeName", "operatingStatus", "approvalStatus", "rating", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Product offered by a local shop.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string" },
+        "shopName": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "village": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "priceInr": { "type": "number" },
+        "unit": { "type": "string" },
+        "stockCount": { "type": "integer" },
+        "available": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "shopName", "ownerId", "village", "name", "category", "description", "priceInr", "unit", "stockCount", "available", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Single-shop order with transparent totals, UPI/COD payment status, and status history.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "shopId": { "type": "string" },
+        "shopName": { "type": "string" },
+        "shopOwnerId": { "type": "string" },
+        "village": { "type": "string" },
+        "itemsSummary": { "type": "string" },
+        "itemCount": { "type": "integer" },
+        "subtotalInr": { "type": "number" },
+        "deliveryChargeInr": { "type": "number" },
+        "discountInr": { "type": "number" },
+        "finalAmountInr": { "type": "number" },
+        "fulfillmentType": { "type": "string", "enum": ["home_delivery", "pickup"] },
+        "deliveryAddress": { "type": "string" },
+        "deliveryInstructions": { "type": "string" },
+        "orderStatus": { "type": "string", "enum": ["placed", "accepted", "rejected", "preparing", "packed", "ready_for_pickup", "out_for_delivery", "delivered", "cancelled"] },
+        "statusReason": { "type": "string" },
+        "estimatedDeliveryTime": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["upi", "cod"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "customer_claimed_paid", "verification_pending", "verified_paid", "rejected", "disputed", "refunded_outside_app", "pending_collection", "collected"] },
+        "upiTransactionRef": { "type": "string" },
+        "paymentNote": { "type": "string" },
+        "statusHistoryLog": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "customerId", "customerName", "customerPhone", "shopId", "shopName", "shopOwnerId", "village", "itemsSummary", "itemCount", "subtotalInr", "deliveryChargeInr", "discountInr", "finalAmountInr", "fulfillmentType", "deliveryAddress", "deliveryInstructions", "orderStatus", "statusReason", "estimatedDeliveryTime", "paymentMethod", "paymentStatus", "upiTransactionRef", "paymentNote", "statusHistoryLog", "createdAt", "updatedAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Community feed post with moderation status and verified announcement flag.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "village": { "type": "string" },
+        "category": { "type": "string" },
+        "content": { "type": "string" },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "moderationStatus": { "type": "string", "enum": ["pending", "published", "rejected", "flagged"] },
+        "officialAnnouncement": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "village", "category", "content", "likesCount", "commentsCount", "moderationStatus", "officialAnnouncement", "pinned", "createdAt", "updatedAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment on a community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "text", "createdAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "1-to-1 or group text chat thread.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "village": { "type": "string" },
+        "groupChat": { "type": "boolean" },
+        "publicGroup": { "type": "boolean" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "lastMessageText": { "type": "string" },
+        "lastSenderName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "village", "groupChat", "publicGroup", "ownerId", "memberUids", "lastMessageText", "lastSenderName", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Text-only chat message inside a thread.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["threadId", "senderId", "senderName", "memberUids", "text", "createdAt"]
+    },
+    "MandiPrice": {
+      "title": "MandiPrice",
+      "description": "Community-submitted mandi commodity price board item.",
+      "type": "object",
+      "properties": {
+        "contributorId": { "type": "string" },
+        "contributorName": { "type": "string" },
+        "commodity": { "type": "string" },
+        "marketName": { "type": "string" },
+        "village": { "type": "string" },
+        "priceInr": { "type": "number" },
+        "unit": { "type": "string" },
+        "sourceLabel": { "type": "string" },
+        "verifiedEntry": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contributorId", "contributorName", "commodity", "marketName", "village", "priceInr", "unit", "sourceLabel", "verifiedEntry", "createdAt"]
+    },
+    "LocalNotice": {
+      "title": "LocalNotice",
+      "description": "Official public notice or emergency alert for a village.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "village": { "type": "string" },
+        "priority": { "type": "string", "enum": ["normal", "high", "emergency"] },
+        "expiryDateText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "body", "category", "village", "priority", "expiryDateText", "createdAt"]
+    },
+    "ServiceListing": {
+      "title": "ServiceListing",
+      "description": "Local service provider directory entry.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "village": { "type": "string" },
+        "address": { "type": "string" },
+        "publicPhone": { "type": "string" },
+        "contactConsent": { "type": "boolean" },
+        "openingHours": { "type": "string" },
+        "verificationStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "name", "category", "description", "village", "address", "publicPhone", "contactConsent", "openingHours", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "IssueReport": {
+      "title": "IssueReport",
+      "description": "Content report or civic village issue report.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "reportType": { "type": "string", "enum": ["content_report", "civic_problem", "order_dispute"] },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "category": { "type": "string" },
+        "village": { "type": "string" },
+        "description": { "type": "string" },
+        "locationText": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "acknowledged", "resolved", "dismissed"] },
+        "resolutionNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reporterName", "reportType", "targetType", "targetId", "category", "village", "description", "locationText", "status", "resolutionNote", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles isolated per user and admin."
+    },
+    "/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/Shop" },
+      "description": "Local shops in Dhobwaliya and Siwan."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Products listed by local shops."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders placed with a single local shop."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Community social feed posts and official announcements."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments on a community post."
+    },
+    "/chats/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "1-to-1 and group chat threads."
+    },
+    "/chats/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Text-only messages inside a chat thread."
+    },
+    "/mandi_prices/{priceId}": {
+      "schema": { "$ref": "#/entities/MandiPrice" },
+      "description": "Community mandi commodity prices."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/LocalNotice" },
+      "description": "Village public notices and emergency alerts."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceListing" },
+      "description": "Local services directory entries."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/IssueReport" },
+      "description": "Content moderation, order disputes, and civic problem reports."
+    }
+  }
+}

@@ -1,0 +1,750 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        ('email' in request.auth.token && 'email_verified' in request.auth.token &&
+         request.auth.token.email == 'sandeepk.desk@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isModeratorOrAdmin() {
+      return isSuperAdmin() || (
+        isSignedIn() && exists(/databases/$(database)/documents/moderators/$(request.auth.uid))
+      );
+    }
+
+    // 1. UserProfile validation
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.phone is string && data.phone.size() <= 25 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             data.about is string && data.about.size() <= 500 &&
+             data.role in ['customer', 'shopkeeper', 'moderator', 'super_admin'] &&
+             data.accountStatus in ['active', 'suspended', 'deletion_requested'] &&
+             data.publicProfile is bool &&
+             data.defaultAddressText is string && data.defaultAddressText.size() <= 400 &&
+             (data.defaultAddressLat is float || data.defaultAddressLat is int) &&
+             (data.defaultAddressLng is float || data.defaultAddressLng is int) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isSuperAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'fullName', 'email', 'phone', 'village', 'about',
+                         'role', 'accountStatus', 'publicProfile',
+                         'defaultAddressText', 'defaultAddressLat', 'defaultAddressLng',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'email', 'phone', 'village', 'about',
+                         'role', 'accountStatus', 'publicProfile',
+                         'defaultAddressText', 'defaultAddressLat', 'defaultAddressLng',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming()) &&
+                       (incoming().role == 'customer' || isSuperAdmin());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           request.auth.uid == userId &&
+                           incoming().role == existing().role &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'fullName', 'phone', 'village', 'about', 'accountStatus',
+                             'publicProfile', 'defaultAddressText', 'defaultAddressLat',
+                             'defaultAddressLng', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isSuperAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'role', 'accountStatus', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSuperAdmin() && isValidId(userId);
+    }
+
+    // 2. Shop validation
+    function isValidShop(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.description is string && data.description.size() <= 600 &&
+             data.address is string && data.address.size() <= 300 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             data.phone is string && data.phone.size() <= 25 &&
+             data.openingHours is string && data.openingHours.size() <= 100 &&
+             data.deliveryAvailable is bool &&
+             data.pickupAvailable is bool &&
+             (data.deliveryRadiusKm is float || data.deliveryRadiusKm is int) && data.deliveryRadiusKm >= 0 && data.deliveryRadiusKm <= 100 &&
+             (data.deliveryCharge is float || data.deliveryCharge is int) && data.deliveryCharge >= 0 && data.deliveryCharge <= 5000 &&
+             (data.minOrderAmount is float || data.minOrderAmount is int) && data.minOrderAmount >= 0 && data.minOrderAmount <= 50000 &&
+             data.upiId is string && data.upiId.size() <= 120 &&
+             data.upiPayeeName is string && data.upiPayeeName.size() <= 120 &&
+             data.operatingStatus in ['open', 'closed'] &&
+             data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+             (data.rating is float || data.rating is int) && data.rating >= 0 && data.rating <= 5 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /shops/{shopId} {
+      allow get: if isSignedIn() && isValidId(shopId) && (
+        existing().approvalStatus == 'approved' ||
+        existing().ownerId == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().approvalStatus == 'approved' ||
+        existing().ownerId == request.auth.uid ||
+        isSuperAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(shopId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'ownerName', 'name', 'category', 'description',
+                         'address', 'village', 'phone', 'openingHours',
+                         'deliveryAvailable', 'pickupAvailable', 'deliveryRadiusKm',
+                         'deliveryCharge', 'minOrderAmount', 'upiId', 'upiPayeeName',
+                         'operatingStatus', 'approvalStatus', 'rating',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'ownerName', 'name', 'category', 'description',
+                         'address', 'village', 'phone', 'openingHours',
+                         'deliveryAvailable', 'pickupAvailable', 'deliveryRadiusKm',
+                         'deliveryCharge', 'minOrderAmount', 'upiId', 'upiPayeeName',
+                         'operatingStatus', 'approvalStatus', 'rating',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidShop(incoming()) &&
+                       (incoming().approvalStatus == 'pending' || isSuperAdmin());
+
+      allow update: if isSignedIn() &&
+                       isValidId(shopId) &&
+                       isValidShop(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           existing().ownerId == request.auth.uid &&
+                           incoming().approvalStatus == existing().approvalStatus &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'category', 'description', 'address', 'village',
+                             'phone', 'openingHours', 'deliveryAvailable', 'pickupAvailable',
+                             'deliveryRadiusKm', 'deliveryCharge', 'minOrderAmount',
+                             'upiId', 'upiPayeeName', 'operatingStatus', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isSuperAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'approvalStatus', 'operatingStatus', 'rating', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSuperAdmin() && isValidId(shopId);
+    }
+
+    // 3. Product validation
+    function isValidProduct(data) {
+      return data.shopId is string && data.shopId.size() >= 1 && data.shopId.size() <= 128 &&
+             data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 120 &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.description is string && data.description.size() <= 500 &&
+             (data.priceInr is float || data.priceInr is int) && data.priceInr > 0 && data.priceInr <= 500000 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30 &&
+             data.stockCount is int && data.stockCount >= 0 && data.stockCount <= 100000 &&
+             data.available is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId) && (
+        existing().available == true ||
+        existing().ownerId == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().available == true ||
+        existing().ownerId == request.auth.uid ||
+        isSuperAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(productId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'shopId', 'shopName', 'ownerId', 'village', 'name',
+                         'category', 'description', 'priceInr', 'unit',
+                         'stockCount', 'available', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'shopId', 'shopName', 'ownerId', 'village', 'name',
+                         'category', 'description', 'priceInr', 'unit',
+                         'stockCount', 'available', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProduct(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(productId) &&
+                       isValidProduct(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().shopId == existing().shopId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           existing().ownerId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'category', 'description', 'priceInr',
+                             'unit', 'stockCount', 'available', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isSuperAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'available', 'stockCount', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(productId) && (
+        existing().ownerId == request.auth.uid || isSuperAdmin()
+      );
+    }
+
+    // 4. Order validation
+    function isValidOrder(data) {
+      return data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40 &&
+             data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+             data.customerPhone is string && data.customerPhone.size() <= 25 &&
+             data.shopId is string && data.shopId.size() >= 1 && data.shopId.size() <= 128 &&
+             data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 120 &&
+             data.shopOwnerId is string && data.shopOwnerId.size() >= 1 && data.shopOwnerId.size() <= 128 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 2000 &&
+             data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 500 &&
+             (data.subtotalInr is float || data.subtotalInr is int) && data.subtotalInr > 0 &&
+             (data.deliveryChargeInr is float || data.deliveryChargeInr is int) && data.deliveryChargeInr >= 0 &&
+             (data.discountInr is float || data.discountInr is int) && data.discountInr >= 0 &&
+             (data.finalAmountInr is float || data.finalAmountInr is int) && data.finalAmountInr > 0 &&
+             data.fulfillmentType in ['home_delivery', 'pickup'] &&
+             data.deliveryAddress is string && data.deliveryAddress.size() <= 400 &&
+             data.deliveryInstructions is string && data.deliveryInstructions.size() <= 400 &&
+             data.orderStatus in ['placed', 'accepted', 'rejected', 'preparing', 'packed', 'ready_for_pickup', 'out_for_delivery', 'delivered', 'cancelled'] &&
+             data.statusReason is string && data.statusReason.size() <= 400 &&
+             data.estimatedDeliveryTime is string && data.estimatedDeliveryTime.size() <= 100 &&
+             data.paymentMethod in ['upi', 'cod'] &&
+             data.paymentStatus in ['pending', 'customer_claimed_paid', 'verification_pending', 'verified_paid', 'rejected', 'disputed', 'refunded_outside_app', 'pending_collection', 'collected'] &&
+             data.upiTransactionRef is string && data.upiTransactionRef.size() <= 80 &&
+             data.paymentNote is string && data.paymentNote.size() <= 400 &&
+             data.statusHistoryLog is string && data.statusHistoryLog.size() <= 4000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().customerId == request.auth.uid ||
+        existing().shopOwnerId == request.auth.uid ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().customerId == request.auth.uid ||
+        existing().shopOwnerId == request.auth.uid ||
+        isSuperAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       incoming().customerId == request.auth.uid &&
+                       incoming().orderStatus == 'placed' &&
+                       incoming().paymentStatus in ['pending', 'customer_claimed_paid', 'pending_collection'] &&
+                       incoming().keys().hasAll([
+                         'orderNumber', 'customerId', 'customerName', 'customerPhone',
+                         'shopId', 'shopName', 'shopOwnerId', 'village', 'itemsSummary',
+                         'itemCount', 'subtotalInr', 'deliveryChargeInr', 'discountInr',
+                         'finalAmountInr', 'fulfillmentType', 'deliveryAddress',
+                         'deliveryInstructions', 'orderStatus', 'statusReason',
+                         'estimatedDeliveryTime', 'paymentMethod', 'paymentStatus',
+                         'upiTransactionRef', 'paymentNote', 'statusHistoryLog',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'orderNumber', 'customerId', 'customerName', 'customerPhone',
+                         'shopId', 'shopName', 'shopOwnerId', 'village', 'itemsSummary',
+                         'itemCount', 'subtotalInr', 'deliveryChargeInr', 'discountInr',
+                         'finalAmountInr', 'fulfillmentType', 'deliveryAddress',
+                         'deliveryInstructions', 'orderStatus', 'statusReason',
+                         'estimatedDeliveryTime', 'paymentMethod', 'paymentStatus',
+                         'upiTransactionRef', 'paymentNote', 'statusHistoryLog',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidOrder(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       isValidOrder(incoming()) &&
+                       incoming().customerId == existing().customerId &&
+                       incoming().shopId == existing().shopId &&
+                       incoming().shopOwnerId == existing().shopOwnerId &&
+                       incoming().orderNumber == existing().orderNumber &&
+                       incoming().finalAmountInr == existing().finalAmountInr &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Customer: submit UTR claim or request cancellation on placed order
+                         (
+                           existing().customerId == request.auth.uid &&
+                           !(existing().orderStatus in ['delivered', 'rejected', 'cancelled']) &&
+                           incoming().paymentStatus in ['pending', 'customer_claimed_paid', 'disputed', 'pending_collection'] &&
+                           incoming().orderStatus in [existing().orderStatus, 'cancelled'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'upiTransactionRef', 'paymentStatus', 'paymentNote',
+                             'orderStatus', 'statusReason', 'statusHistoryLog', 'updatedAt'
+                           ])
+                         ) ||
+                         // Shopkeeper: manage order status and verify UPI / COD collection
+                         (
+                           existing().shopOwnerId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'orderStatus', 'statusReason', 'estimatedDeliveryTime',
+                             'paymentStatus', 'paymentNote', 'statusHistoryLog', 'updatedAt'
+                           ])
+                         ) ||
+                         // Super Admin: resolve disputes
+                         (
+                           isSuperAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'orderStatus', 'statusReason', 'paymentStatus',
+                             'paymentNote', 'statusHistoryLog', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if false;
+    }
+
+    // 5. CommunityPost validation
+    function isValidPost(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+             data.likesCount is int && data.likesCount >= 0 &&
+             data.commentsCount is int && data.commentsCount >= 0 &&
+             data.moderationStatus in ['pending', 'published', 'rejected', 'flagged'] &&
+             data.officialAnnouncement is bool &&
+             data.pinned is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /posts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId) && (
+        existing().moderationStatus == 'published' ||
+        existing().authorId == request.auth.uid ||
+        isModeratorOrAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().moderationStatus == 'published' ||
+        existing().authorId == request.auth.uid ||
+        isModeratorOrAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(postId) &&
+                       incoming().authorId == request.auth.uid &&
+                       (incoming().officialAnnouncement == false || isModeratorOrAdmin()) &&
+                       (incoming().pinned == false || isModeratorOrAdmin()) &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorName', 'village', 'category', 'content',
+                         'likesCount', 'commentsCount', 'moderationStatus',
+                         'officialAnnouncement', 'pinned', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorName', 'village', 'category', 'content',
+                         'likesCount', 'commentsCount', 'moderationStatus',
+                         'officialAnnouncement', 'pinned', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPost(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(postId) &&
+                       isValidPost(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Author editing text
+                         (
+                           existing().authorId == request.auth.uid &&
+                           incoming().officialAnnouncement == existing().officialAnnouncement &&
+                           incoming().pinned == existing().pinned &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'content', 'category', 'updatedAt'
+                           ])
+                         ) ||
+                         // Community like/comment count increment
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'likesCount', 'commentsCount', 'updatedAt'
+                           ])
+                         ) ||
+                         // Moderator / Admin moderation
+                         (
+                           isModeratorOrAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'moderationStatus', 'officialAnnouncement', 'pinned', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(postId) && (
+        existing().authorId == request.auth.uid || isModeratorOrAdmin()
+      );
+
+      // Post comments subcollection
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn();
+        allow create: if isSignedIn() &&
+                         isValidId(commentId) &&
+                         incoming().authorId == request.auth.uid &&
+                         incoming().postId == postId &&
+                         incoming().keys().hasAll(['postId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+                         incoming().keys().hasOnly(['postId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+                         incoming().authorName is string && incoming().authorName.size() >= 1 && incoming().authorName.size() <= 100 &&
+                         incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 600 &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow delete: if isSignedIn() && isValidId(commentId) && (
+          existing().authorId == request.auth.uid || isModeratorOrAdmin()
+        );
+      }
+    }
+
+    // 6. ChatThread & ChatMessage validation (text-only messaging)
+    function isValidChatThread(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.description is string && data.description.size() <= 300 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             data.groupChat is bool &&
+             data.publicGroup is bool &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
+             data.memberUids[0] is string &&
+             data.lastMessageText is string && data.lastMessageText.size() <= 500 &&
+             data.lastSenderName is string && data.lastSenderName.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /chats/{threadId} {
+      allow get: if isSignedIn() && isValidId(threadId) && (
+        request.auth.uid in existing().memberUids ||
+        existing().publicGroup == true ||
+        isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        request.auth.uid in existing().memberUids ||
+        existing().publicGroup == true ||
+        isSuperAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(threadId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll([
+                         'name', 'description', 'village', 'groupChat', 'publicGroup',
+                         'ownerId', 'memberUids', 'lastMessageText', 'lastSenderName',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'name', 'description', 'village', 'groupChat', 'publicGroup',
+                         'ownerId', 'memberUids', 'lastMessageText', 'lastSenderName',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidChatThread(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(threadId) &&
+                       isValidChatThread(incoming()) &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Member sending message updating lastMessageText
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           incoming().ownerId == existing().ownerId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'lastMessageText', 'lastSenderName', 'updatedAt'
+                           ])
+                         ) ||
+                         // Joining a public group or owner managing members
+                         (
+                           (existing().publicGroup == true || existing().ownerId == request.auth.uid) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'memberUids', 'name', 'description', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(threadId) && (
+        existing().ownerId == request.auth.uid || isSuperAdmin()
+      );
+
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(messageId) &&
+                         incoming().threadId == threadId &&
+                         incoming().senderId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'threadId', 'senderId', 'senderName', 'memberUids', 'text', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'threadId', 'senderId', 'senderName', 'memberUids', 'text', 'createdAt'
+                         ]) &&
+                         incoming().senderName is string && incoming().senderName.size() >= 1 && incoming().senderName.size() <= 100 &&
+                         incoming().memberUids is list && incoming().memberUids.size() >= 1 && incoming().memberUids.size() <= 50 &&
+                         incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 1000 &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+        allow delete: if false;
+      }
+    }
+
+    // 7. MandiPrice validation
+    function isValidMandiPrice(data) {
+      return data.contributorId is string && data.contributorId.size() >= 1 && data.contributorId.size() <= 128 &&
+             data.contributorName is string && data.contributorName.size() >= 1 && data.contributorName.size() <= 100 &&
+             data.commodity is string && data.commodity.size() >= 1 && data.commodity.size() <= 80 &&
+             data.marketName is string && data.marketName.size() >= 1 && data.marketName.size() <= 100 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             (data.priceInr is float || data.priceInr is int) && data.priceInr > 0 && data.priceInr <= 500000 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30 &&
+             data.sourceLabel is string && data.sourceLabel.size() >= 1 && data.sourceLabel.size() <= 120 &&
+             data.verifiedEntry is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /mandi_prices/{priceId} {
+      allow get: if isSignedIn() && isValidId(priceId);
+      allow list: if isSignedIn() && existing().village is string;
+
+      allow create: if isSignedIn() &&
+                       isValidId(priceId) &&
+                       incoming().contributorId == request.auth.uid &&
+                       (incoming().verifiedEntry == false || isModeratorOrAdmin()) &&
+                       incoming().keys().hasAll([
+                         'contributorId', 'contributorName', 'commodity', 'marketName',
+                         'village', 'priceInr', 'unit', 'sourceLabel', 'verifiedEntry', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'contributorId', 'contributorName', 'commodity', 'marketName',
+                         'village', 'priceInr', 'unit', 'sourceLabel', 'verifiedEntry', 'createdAt'
+                       ]) &&
+                       isValidMandiPrice(incoming());
+
+      allow delete: if isModeratorOrAdmin() && isValidId(priceId);
+    }
+
+    // 8. LocalNotice validation
+    function isValidLocalNotice(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
+             data.body is string && data.body.size() >= 2 && data.body.size() <= 2000 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             data.priority in ['normal', 'high', 'emergency'] &&
+             data.expiryDateText is string && data.expiryDateText.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /notices/{noticeId} {
+      allow get: if isSignedIn() && isValidId(noticeId);
+      allow list: if isSignedIn() && existing().village is string;
+
+      allow create: if isSignedIn() &&
+                       isValidId(noticeId) &&
+                       incoming().authorId == request.auth.uid &&
+                       (incoming().priority != 'emergency' || isModeratorOrAdmin()) &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorName', 'title', 'body', 'category',
+                         'village', 'priority', 'expiryDateText', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorName', 'title', 'body', 'category',
+                         'village', 'priority', 'expiryDateText', 'createdAt'
+                       ]) &&
+                       isValidLocalNotice(incoming());
+
+      allow delete: if isModeratorOrAdmin() && isValidId(noticeId);
+    }
+
+    // 9. ServiceListing validation
+    function isValidServiceListing(data) {
+      return data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             data.address is string && data.address.size() <= 300 &&
+             data.publicPhone is string && data.publicPhone.size() <= 25 &&
+             data.contactConsent is bool &&
+             data.openingHours is string && data.openingHours.size() <= 100 &&
+             data.verificationStatus in ['pending', 'verified', 'rejected'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /services/{serviceId} {
+      allow get: if isSignedIn() && isValidId(serviceId) && (
+        existing().verificationStatus == 'verified' ||
+        existing().providerId == request.auth.uid ||
+        isModeratorOrAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().verificationStatus == 'verified' ||
+        existing().providerId == request.auth.uid ||
+        isModeratorOrAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(serviceId) &&
+                       incoming().providerId == request.auth.uid &&
+                       incoming().contactConsent == true &&
+                       (incoming().verificationStatus == 'pending' || isModeratorOrAdmin()) &&
+                       incoming().keys().hasAll([
+                         'providerId', 'name', 'category', 'description', 'village',
+                         'address', 'publicPhone', 'contactConsent', 'openingHours',
+                         'verificationStatus', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'providerId', 'name', 'category', 'description', 'village',
+                         'address', 'publicPhone', 'contactConsent', 'openingHours',
+                         'verificationStatus', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidServiceListing(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(serviceId) &&
+                       isValidServiceListing(incoming()) &&
+                       incoming().providerId == existing().providerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           isModeratorOrAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'verificationStatus', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().providerId == request.auth.uid &&
+                           incoming().verificationStatus == existing().verificationStatus &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'category', 'description', 'address', 'publicPhone',
+                             'openingHours', 'updatedAt'
+                           ])
+                         )
+                       );
+    }
+
+    // 10. IssueReport validation
+    function isValidIssueReport(data) {
+      return data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 &&
+             data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 100 &&
+             data.reportType in ['content_report', 'civic_problem', 'order_dispute'] &&
+             data.targetType is string && data.targetType.size() <= 60 &&
+             data.targetId is string && data.targetId.size() <= 128 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.village is string && data.village.size() >= 1 && data.village.size() <= 80 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 1000 &&
+             data.locationText is string && data.locationText.size() <= 200 &&
+             data.status in ['open', 'acknowledged', 'resolved', 'dismissed'] &&
+             data.resolutionNote is string && data.resolutionNote.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (
+        existing().reporterId == request.auth.uid ||
+        isModeratorOrAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().reporterId == request.auth.uid ||
+        isModeratorOrAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().reporterId == request.auth.uid &&
+                       incoming().status == 'open' &&
+                       incoming().keys().hasAll([
+                         'reporterId', 'reporterName', 'reportType', 'targetType',
+                         'targetId', 'category', 'village', 'description',
+                         'locationText', 'status', 'resolutionNote',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'reporterId', 'reporterName', 'reportType', 'targetType',
+                         'targetId', 'category', 'village', 'description',
+                         'locationText', 'status', 'resolutionNote',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidIssueReport(incoming());
+
+      allow update: if isModeratorOrAdmin() &&
+                       isValidId(reportId) &&
+                       isValidIssueReport(incoming()) &&
+                       incoming().reporterId == existing().reporterId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'resolutionNote', 'updatedAt'
+                       ]);
+    }
+  }
+}
